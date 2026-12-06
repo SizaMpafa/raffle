@@ -26,7 +26,7 @@ onMounted(async () => {
           <tbody>
             <tr v-for="r in raffles" :key="r.raffle_id">
               <td>{{ r.date }}</td>
-              <td><span class="chip" :class="r.type === 'five_rand' ? 'r5' : 'r10'">{{ LABEL[r.type] }}</span></td>
+              <td><span class="chip" :class="{ r5: r.type === 'five_rand', r10: r.type === 'ten_rand', ais: r.type === 'ais_atr' }">{{ LABEL[r.type] }}</span></td>
               <td>{{ r.entrants }}</td>
               <td>{{ money(r.raised) }}</td>
               <td>
