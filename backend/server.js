@@ -67,40 +67,22 @@ function requireAdmin(req, res, next) {
 }
 
 /* ---------------- AIS vs ATR: what the money raised can pay for ---------------- */
-// Prizes are discounts on the book, paid for out of the money raised, so the collective never
-// ends up out of pocket. Rules:
-//   raised >= book + 1/2 book + 1/4 book  -> 3 winners: 100%, 50%, 25% off
-//   raised >= book + 1/2 book             -> 2 winners: 100%, 50% off
-//   raised >= book                        -> 1 winner:  100% off (a free book)
-//   raised >= 1/2 book                    -> 1 winner:  50% off
-//   raised >= 1/4 book                    -> 1 winner:  25% off
-//   otherwise                             -> no prize can be afforded yet
-// The 100 -> 50 -> 25 order is fixed (a tier is never skipped), so a bigger prize always goes to place 1.
+// There is one prize: a free copy of the book (100% off). It is won by as many people as the money
+// raised in THIS raffle can pay for: winners = raised / book price, rounded down.
+// Example (book R380): R3800 raised -> 10 winners. R370 raised -> nobody yet, so the collective is never out of pocket.
+const MAX_AIS_WINNERS = 1000;
 const rands = (n) => (Number.isInteger(n) ? `R${n}` : `R${n.toFixed(2)}`);
 const round2 = (n) => Math.round(n * 100) / 100;
 
 function aisPlan(raised, bookPrice) {
-  const cost = (pct) => round2((bookPrice * pct) / 100);
-  const full = cost(100), half = cost(50), quarter = cost(25);
-
-  let percents;
-  if (raised >= full + half + quarter) percents = [100, 50, 25];
-  else if (raised >= full + half) percents = [100, 50];
-  else if (raised >= full) percents = [100];
-  else if (raised >= half) percents = [50];
-  else if (raised >= quarter) percents = [25];
-  else percents = [];
-
-  const tiers = percents.map((percent, i) => {
-    const covered = cost(percent);
-    const youPay = round2(bookPrice - covered);
-    const prize = percent === 100
-      ? `Free copy of the book (100% off, ${rands(covered)} covered)`
-      : `${percent}% off the book (${rands(covered)} covered, winner pays ${rands(youPay)})`;
-    return { place: i + 1, percent, covered, youPay, prize };
-  });
-  const spend = round2(tiers.reduce((sum, t) => sum + t.covered, 0));
-  return { raised, bookPrice, maxWinners: tiers.length, tiers, spend, left: round2(raised - spend), smallestPrize: quarter };
+  const maxWinners = Math.min(Math.floor((raised + 1e-9) / bookPrice), MAX_AIS_WINNERS);
+  const spend = round2(maxWinners * bookPrice);
+  return {
+    raised, bookPrice, maxWinners,
+    prize: `Free copy of the book (100% off, ${rands(bookPrice)} covered)`,
+    spend, left: round2(raised - spend),
+    nextWinnerAt: round2((maxWinners + 1) * bookPrice),   // money raised at which one more winner is unlocked
+  };
 }
 
 /* ---------------- rate limits ---------------- */
@@ -113,7 +95,7 @@ const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHe
 app.get('/api/health', wrap(async (req, res) => {
   const { error } = await db.from('participants').select('participant_id', { head: true, count: 'exact' });
   if (error) throw new HttpError(503, 'Database unreachable');
-  res.json({ ok: true });
+  res.json({ ok: true, build: 'ais-multi-winner' });
 }));
 
 app.get('/api/session', loginLimiter, requireAdmin, (req, res) => res.json({ ok: true }));
@@ -252,15 +234,16 @@ app.delete('/api/entries/:id', wrap(async (req, res) => {
 // Draw: the client says HOW MANY winners; the server decides the prizes where it can.
 //  - ten_rand: every winner gets the same ticket, so no prizes are sent (any that are sent are ignored)
 //  - five_rand: send exactly one prize per winner, because the distributor decides them on the day
-//  - ais_atr: prizes are book discounts worked out from the money raised (see aisPlan); none are sent
+//  - ais_atr: every winner gets the free book, and the number of winners is capped by the money raised (see aisPlan); no prizes are sent
 // The database picks the winners, and this can only happen once per raffle.
 const TEN_RAND_PRIZE = 'R250 house/car raffle ticket';
 
 app.post('/api/raffles/draw', wrap(async (req, res) => {
   const { date, type, winnerCount, prizes } = req.body || {};
   checkDate(date); checkType(type);
-  if (!Number.isInteger(winnerCount) || winnerCount < 1 || winnerCount > 3) {
-    throw new HttpError(400, 'winnerCount must be a whole number from 1 to 3');
+  const maxCount = type === 'ais_atr' ? MAX_AIS_WINNERS : 3;
+  if (!Number.isInteger(winnerCount) || winnerCount < 1 || winnerCount > maxCount) {
+    throw new HttpError(400, `winnerCount must be a whole number from 1 to ${maxCount}`);
   }
 
   // Check this raffle's headcount against the winner count now, so the error is clear
@@ -279,12 +262,12 @@ app.post('/api/raffles/draw', wrap(async (req, res) => {
   } else if (type === 'ais_atr') {
     const plan = aisPlan(raffle.entrants * Number(raffle.entry_fee), Number(raffle.book_price));
     if (plan.maxWinners === 0) {
-      throw new HttpError(400, `Only ${rands(plan.raised)} has been raised, which is not enough to fund a prize yet (the smallest costs ${rands(plan.smallestPrize)})`);
+      throw new HttpError(400, `Only ${rands(plan.raised)} has been raised, which is not enough to cover one free book (${rands(plan.bookPrice)}) yet`);
     }
     if (winnerCount > plan.maxWinners) {
       throw new HttpError(400, `${rands(plan.raised)} raised can fund at most ${plan.maxWinners} winner${plan.maxWinners > 1 ? 's' : ''}`);
     }
-    list = plan.tiers.slice(0, winnerCount).map((t) => t.prize);
+    list = Array(winnerCount).fill(plan.prize);
   } else {
     const got = Array.isArray(prizes) ? prizes.length : 0;
     if (got !== winnerCount) {

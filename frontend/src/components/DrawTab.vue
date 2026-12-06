@@ -22,7 +22,7 @@ const saving = ref(false);
 
 const wc = reactive({ five_rand: 1, ten_rand: 3, ais_atr: 3 });   // number of winners per raffle
 const prizes = reactive({ five_rand: ['', '', ''] });  // R5 only: one prize per winner position. R10 and AIS prizes are set by the server.
-const setup = reactive({ fee: 20, bookPrice: 380 });   // AIS vs ATR settings (copied from the raffle once it exists)
+const setup = reactive({ fee: 10, bookPrice: 380 });   // AIS vs ATR settings (copied from the raffle once it exists)
 const settingUp = ref(false);
 const drawing = ref(false);
 const bowlText = ref('');
@@ -51,26 +51,15 @@ const bothCount = computed(() => {
   return entries.value.filter((e) => ids.has(e.participant_id)).length;
 });
 
-// money left for the collective once the chosen prizes are paid (AIS vs ATR)
-const aisLeft = computed(() => (plan.value
-  ? plan.value.raised - plan.value.tiers.slice(0, k.value).reduce((sum, t) => sum + t.covered, 0)
-  : 0));
+// money left for the collective once the free books for the chosen winners are paid (AIS vs ATR)
+const aisLeft = computed(() => (plan.value ? plan.value.raised - k.value * plan.value.bookPrice : 0));
 
-// what the next prize costs to unlock, in rands and in papers
+// what one more winner costs, in rands and in papers
 const nextUnlock = computed(() => {
-  const p = plan.value, b = raffle.value?.book_price;
-  if (!isAis.value || !p || !b || locked.value) return null;
-  const steps = [
-    [b / 4, 'a 25% prize'],
-    [b / 2, 'a 50% prize'],
-    [b, 'a free book (100% off)'],
-    [b * 1.5, 'a 2nd winner with 50% off'],
-    [b * 1.75, 'a 3rd winner with 25% off'],
-  ];
-  const next = steps.find(([need]) => need > p.raised);
-  if (!next) return null;
-  const more = Math.round((next[0] - p.raised) * 100) / 100;
-  return { more, papers: Math.ceil(more / fee.value), label: next[1] };
+  const p = plan.value;
+  if (!isAis.value || !p || locked.value) return null;
+  const more = Math.round((p.nextWinnerAt - p.raised) * 100) / 100;
+  return { more, papers: Math.ceil(more / fee.value), winner: p.maxWinners + 1 };
 });
 
 const joinMeta = computed(() => {
@@ -257,7 +246,7 @@ async function doDraw() {
     }
   }
   const aisNote = t === 'ais_atr'
-    ? `\n\nPrizes: ${plan.value.tiers.slice(0, count).map((x) => `${ord(x.place - 1)} ${x.percent}% off`).join(', ')}.`
+    ? `\n\nEach winner gets the book free (100% off, ${money(plan.value.bookPrice)} covered).`
     : '';
   // A draw can never be undone, so make an accidental tap harmless.
   if (!window.confirm(`Draw ${count} winner${count > 1 ? 's' : ''} from ${entries.value.length} papers in the ${LABEL[t]}? This cannot be undone.${aisNote}`)) return;
@@ -318,7 +307,7 @@ async function doDraw() {
                  :disabled="aisRaffle?.status === 'drawn' || settingUp">
         </div>
         <p class="muted full" style="margin:0">
-          {{ feeLocked ? 'The fee is locked because people have entered. The book price can still change until the draw.' : 'Preferably R20. The fee locks once the first person enters.' }}
+          {{ feeLocked ? 'The fee is locked because people have entered. The book price can still change until the draw.' : 'R10 is recommended for now (R20 is also available). The fee locks once the first person enters.' }}
         </p>
         <div class="full row">
           <button class="btn" :disabled="settingUp || aisRaffle?.status === 'drawn'" @click="saveSetup">
@@ -338,7 +327,7 @@ async function doDraw() {
       <p class="muted" style="margin:8px 0 12px">{{ joinMeta }}</p>
 
       <label class="f" for="search">Search by name</label>
-      <input class="in" id="search" type="search" v-model="search" placeholder="Start typing a name or surname" autocomplete="off" :disabled="!canAdd">
+      <input class="in" id="search" type="search" v-model="search" :placeholder="canAdd ? 'Start typing a name or surname' : 'Start the AIS vs ATR raffle first (step 1)'" autocomplete="off" :disabled="!canAdd">
       <div class="sugg" v-if="search.trim() && !showNew && canAdd">
         <button v-for="p in suggestions" :key="p.participant_id" :disabled="allIn(p) || saving" @click="addExisting(p)">
           <span>{{ p.name }} {{ p.surname }}</span>
@@ -404,23 +393,15 @@ async function doDraw() {
         </template>
 
         <template v-else>
-          <p class="muted" style="margin:0 0 8px">Prizes are discounts on the book. They are paid out of the money raised, so only what this raffle can cover is offered.</p>
-          <div v-if="plan && plan.tiers.length" class="scroll">
-            <table class="plan">
-              <thead><tr><th>Place</th><th>Prize</th><th>Collective covers</th><th>Winner pays</th></tr></thead>
-              <tbody>
-                <tr v-for="t in plan.tiers" :key="t.place" :class="{ off: t.place > k }">
-                  <td>{{ ord(t.place - 1) }}</td>
-                  <td>{{ t.percent === 100 ? 'Free book' : t.percent + '% off' }}</td>
-                  <td>{{ money(t.covered) }}</td>
-                  <td>{{ money(t.youPay) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p v-else class="muted" style="margin:0 0 8px">Nothing can be funded yet. The smallest prize (25% off) costs {{ money(plan?.smallestPrize ?? 0) }}.</p>
-          <p v-if="nextUnlock" class="muted" style="margin:8px 0 0">
-            {{ money(nextUnlock.more) }} more raised (about {{ nextUnlock.papers }} more paper{{ nextUnlock.papers === 1 ? '' : 's' }}) unlocks {{ nextUnlock.label }}.
+          <p class="muted" style="margin:0 0 8px">
+            The prize is a free copy of the book (100% off). There is one winner for every {{ money(plan?.bookPrice ?? 0) }} raised, so the collective never pays out more than it took in.
+          </p>
+          <p v-if="plan && plan.maxWinners" style="margin:0 0 6px;font-weight:600">
+            {{ money(plan.raised) }} raised &divide; {{ money(plan.bookPrice) }} = {{ plan.maxWinners }} winner{{ plan.maxWinners === 1 ? '' : 's' }}
+          </p>
+          <p v-else class="muted" style="margin:0 0 6px">Nothing can be funded yet. {{ money(plan?.bookPrice ?? 0) }} must be raised to cover the first free book.</p>
+          <p v-if="nextUnlock" class="muted" style="margin:0">
+            {{ money(nextUnlock.more) }} more raised (about {{ nextUnlock.papers }} more paper{{ nextUnlock.papers === 1 ? '' : 's' }}) adds winner {{ nextUnlock.winner }}.
           </p>
         </template>
       </div>
