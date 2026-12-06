@@ -49,6 +49,7 @@ onMounted(async () => {
         <div class="stat total"><b>{{ money(store.stats.raisedTotal) }}</b><span>raised so far</span></div>
         <div class="stat"><b>{{ money(store.stats.raisedFive) }}</b><span>from R5 raffles</span></div>
         <div class="stat"><b>{{ money(store.stats.raisedTen) }}</b><span>from R10 raffles</span></div>
+        <div class="stat"><b>{{ money(store.stats.raisedAis) }}</b><span>from AIS vs ATR</span></div>
         <div class="stat"><b>{{ store.stats.participants }}</b><span>people</span></div>
         <div class="stat"><b>{{ store.stats.drawn }}</b><span>raffles drawn</span></div>
       </div>

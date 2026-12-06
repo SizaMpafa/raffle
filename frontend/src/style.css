@@ -121,3 +121,9 @@ footer{margin-top:28px;text-align:center}
 .btn.small{padding:6px 12px;min-height:36px;font-size:14px}
 header.top .btn.ghost{color:#fff;border-color:rgba(255,255,255,.35)}
 header.top .btn.ghost:hover{background:rgba(255,255,255,.12)}
+
+.seg button[aria-pressed="true"].ais{background:var(--ink-2);color:#fff}
+.seg button:disabled{opacity:.5;cursor:not-allowed}
+.chip.ais,.ticket.ais{background:var(--ink-2);color:#fff}
+table.plan td,table.plan th{padding:8px 6px}
+table.plan tr.off{opacity:.45}

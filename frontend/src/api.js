@@ -43,6 +43,7 @@ export const api = {
   day: (date) => request('/api/raffles/day?date=' + date),
   addEntry: (payload) => request('/api/entries', { method: 'POST', body: payload }),
   removeEntry: (id) => request('/api/entries/' + id, { method: 'DELETE' }),
+  setAis: (payload) => request('/api/raffles/ais', { method: 'POST', body: payload }),
   draw: (payload) => request('/api/raffles/draw', { method: 'POST', body: payload }),
   history: () => request('/api/raffles/history'),
 };
